@@ -72,7 +72,8 @@ public class AwsSsmEnvParameterReplacer extends AgentLifeCycleAdapter {
           .credentialsProvider(staticCredentialsProvider)
           .region(Region.of(awsRegion))
           .build()) {
-        replaceBuildParams(runningBuild, fetchSsmParameterValues(ssmClient, awsSsmParams, buildProgressLogger));
+        Map<String, String> fetchedSsmValues = fetchSsmParameterValues(ssmClient, awsSsmParams, buildProgressLogger);
+        replaceBuildParams(runningBuild, fetchedSsmValues);
       }
     } catch (AwsServiceException e) {
       buildProgressLogger.message("AwsServiceException while fetching parameter." + e.getMessage());
@@ -88,7 +89,9 @@ public class AwsSsmEnvParameterReplacer extends AgentLifeCycleAdapter {
   /**
    * Fetches each parameter's value from AWS Parameter Store on its own, so a parameter that cannot be
    * fetched (missing, or not allowed for the AWS user) is reported as a warning and left unresolved
-   * without discarding the values of the other parameters.
+   * without discarding the values of the other parameters. A client-side failure (for example a network
+   * error or timeout) stops the fetching, since the remaining requests would most likely fail the same way;
+   * the values fetched up to that point are still returned.
    *
    * @param ssmClient Client used for the GetParameter requests.
    * @param awsSsmParams TeamCity parameter names mapped to the AWS Parameter Store names to fetch.
@@ -111,7 +114,8 @@ public class AwsSsmEnvParameterReplacer extends AgentLifeCycleAdapter {
       } catch (AwsServiceException e) {
         buildProgressLogger.warning("AwsServiceException while fetching parameter " + kv.getKey() + ", leaving it unresolved. " + e.getMessage());
       } catch (SdkClientException e) {
-        buildProgressLogger.warning("SdkClientException while fetching parameter " + kv.getKey() + ", leaving it unresolved. " + e.getMessage());
+        buildProgressLogger.warning("SdkClientException while fetching parameter " + kv.getKey() + ", leaving it and the remaining parameters unresolved. " + e.getMessage());
+        break;
       }
     }
     return fetchedSsmValues;
