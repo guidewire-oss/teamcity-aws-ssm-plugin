@@ -1,3 +1,6 @@
 .gradle/
 build/
+bin/
+.settings/
+.project
 .tool-versions
