@@ -3,4 +3,5 @@ build/
 bin/
 .settings/
 .project
+.classpath
 .tool-versions
