@@ -52,7 +52,7 @@ teamcity {
 }
 
 // Do not include version into plugin archive name
-project.tasks.getByName('agentPlugin').version = '0.1.0'
+project.tasks.getByName('agentPlugin').version = '0.1.1'
 
 buildscript {
   ext.kotlin_version = '1.5.10'
