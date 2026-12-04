@@ -5,7 +5,7 @@ plugins {
 }
 
 group = 'com.guidewire.teamcity'
-version = '0.1.0'
+version = '0.1.1'
 
 ext {
   vendorName = 'Guidewire'
@@ -66,4 +66,4 @@ teamcity {
 }
 
 // Do not include version into plugin archive name
-project.tasks.getByName('serverPlugin').version = '0.1.0'
+project.tasks.getByName('serverPlugin').version = '0.1.1'

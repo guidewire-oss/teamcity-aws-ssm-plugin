@@ -13,12 +13,15 @@ import static org.mockito.ArgumentMatchers.any;
 import org.mockito.internal.matchers.Any;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import software.amazon.awssdk.core.exception.SdkClientException;
 import software.amazon.awssdk.services.ssm.SsmClient;
 import software.amazon.awssdk.services.ssm.model.GetParameterRequest;
 import software.amazon.awssdk.services.ssm.model.GetParameterResponse;
 import software.amazon.awssdk.services.ssm.model.Parameter;
+import software.amazon.awssdk.services.ssm.model.ParameterNotFoundException;
 
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 import static org.junit.Assert.assertEquals;
@@ -121,6 +124,82 @@ public class AwsSsmEnvParameterReplacerTest {
         verify(passwordReplacer, times(1)).addPassword("value1");
         verify(passwordReplacer, times(1)).addPassword("value2");
         verify(passwordReplacer, times(1)).addPassword("value3");
+    }
+
+    @Test
+    public void testFetchSsmParameterValuesKeepsOtherValuesWhenOneParameterCannotBeFetched() {
+        when(ssmClient.getParameter(any(GetParameterRequest.class))).thenAnswer(invocation -> {
+            GetParameterRequest request = invocation.getArgument(0);
+            if (request.name().equals("sys.acme.missing")) {
+                throw ParameterNotFoundException.builder().message("Parameter sys.acme.missing not found.").build();
+            }
+            return GetParameterResponse.builder()
+                    .parameter(Parameter.builder().value("value-of-" + request.name()).build())
+                    .build();
+        });
+        Map<String, String> ssmParams = new LinkedHashMap<>();
+        ssmParams.put("env.FETCHED_BEFORE", "sys.acme.before");
+        ssmParams.put("env.MISSING", "sys.acme.missing");
+        ssmParams.put("fetched_after", "sys.acme.after");
+
+        Map<String, String> fetchedSsmValues = AwsSsmEnvParameterReplacer.fetchSsmParameterValues(ssmClient, ssmParams, buildProgressLogger);
+
+        Map<String, String> expectedFetchedSsmValues = new HashMap<>();
+        expectedFetchedSsmValues.put("env.FETCHED_BEFORE", "value-of-sys.acme.before");
+        expectedFetchedSsmValues.put("fetched_after", "value-of-sys.acme.after");
+        assertEquals(expectedFetchedSsmValues, fetchedSsmValues);
+        verify(buildProgressLogger, times(1)).warning(startsWith("AwsServiceException while fetching parameter env.MISSING, leaving it unresolved."));
+    }
+
+    @Test
+    public void testFetchSsmParameterValuesStopsAtClientFailureAndKeepsValuesFetchedBefore() {
+        when(ssmClient.getParameter(any(GetParameterRequest.class))).thenAnswer(invocation -> {
+            GetParameterRequest request = invocation.getArgument(0);
+            if (request.name().equals("sys.acme.unreachable")) {
+                throw SdkClientException.create("Unable to execute HTTP request: Connect timed out");
+            }
+            return GetParameterResponse.builder()
+                    .parameter(Parameter.builder().value("value-of-" + request.name()).build())
+                    .build();
+        });
+        Map<String, String> ssmParams = new LinkedHashMap<>();
+        ssmParams.put("env.FETCHED_BEFORE", "sys.acme.before");
+        ssmParams.put("env.UNREACHABLE", "sys.acme.unreachable");
+        ssmParams.put("not_requested_after", "sys.acme.after");
+
+        Map<String, String> fetchedSsmValues = AwsSsmEnvParameterReplacer.fetchSsmParameterValues(ssmClient, ssmParams, buildProgressLogger);
+
+        Map<String, String> expectedFetchedSsmValues = new HashMap<>();
+        expectedFetchedSsmValues.put("env.FETCHED_BEFORE", "value-of-sys.acme.before");
+        assertEquals(expectedFetchedSsmValues, fetchedSsmValues);
+        verify(ssmClient, times(2)).getParameter(any(GetParameterRequest.class));
+        verify(buildProgressLogger, never()).message("Requesting ssm parameter value for not_requested_after");
+        verify(buildProgressLogger, times(1)).warning(startsWith("SdkClientException while fetching parameter env.UNREACHABLE, leaving it and the remaining parameters unresolved."));
+    }
+
+    @Test
+    public void testFetchSsmParameterValuesKeepsOtherValuesWhenOneParameterFailsUnexpectedly() {
+        when(ssmClient.getParameter(any(GetParameterRequest.class))).thenAnswer(invocation -> {
+            GetParameterRequest request = invocation.getArgument(0);
+            if (request.name().equals("sys.acme.broken")) {
+                throw new IllegalStateException("unexpected failure");
+            }
+            return GetParameterResponse.builder()
+                    .parameter(Parameter.builder().value("value-of-" + request.name()).build())
+                    .build();
+        });
+        Map<String, String> ssmParams = new LinkedHashMap<>();
+        ssmParams.put("env.FETCHED_BEFORE", "sys.acme.before");
+        ssmParams.put("env.BROKEN", "sys.acme.broken");
+        ssmParams.put("fetched_after", "sys.acme.after");
+
+        Map<String, String> fetchedSsmValues = AwsSsmEnvParameterReplacer.fetchSsmParameterValues(ssmClient, ssmParams, buildProgressLogger);
+
+        Map<String, String> expectedFetchedSsmValues = new HashMap<>();
+        expectedFetchedSsmValues.put("env.FETCHED_BEFORE", "value-of-sys.acme.before");
+        expectedFetchedSsmValues.put("fetched_after", "value-of-sys.acme.after");
+        assertEquals(expectedFetchedSsmValues, fetchedSsmValues);
+        verify(buildProgressLogger, times(1)).warning(startsWith("Exception while fetching parameter env.BROKEN, leaving it unresolved. unexpected failure"));
     }
 
 
