@@ -177,6 +177,31 @@ public class AwsSsmEnvParameterReplacerTest {
         verify(buildProgressLogger, times(1)).warning(startsWith("SdkClientException while fetching parameter env.UNREACHABLE, leaving it and the remaining parameters unresolved."));
     }
 
+    @Test
+    public void testFetchSsmParameterValuesKeepsOtherValuesWhenOneParameterFailsUnexpectedly() {
+        when(ssmClient.getParameter(any(GetParameterRequest.class))).thenAnswer(invocation -> {
+            GetParameterRequest request = invocation.getArgument(0);
+            if (request.name().equals("sys.acme.broken")) {
+                throw new IllegalStateException("unexpected failure");
+            }
+            return GetParameterResponse.builder()
+                    .parameter(Parameter.builder().value("value-of-" + request.name()).build())
+                    .build();
+        });
+        Map<String, String> ssmParams = new LinkedHashMap<>();
+        ssmParams.put("env.FETCHED_BEFORE", "sys.acme.before");
+        ssmParams.put("env.BROKEN", "sys.acme.broken");
+        ssmParams.put("fetched_after", "sys.acme.after");
+
+        Map<String, String> fetchedSsmValues = AwsSsmEnvParameterReplacer.fetchSsmParameterValues(ssmClient, ssmParams, buildProgressLogger);
+
+        Map<String, String> expectedFetchedSsmValues = new HashMap<>();
+        expectedFetchedSsmValues.put("env.FETCHED_BEFORE", "value-of-sys.acme.before");
+        expectedFetchedSsmValues.put("fetched_after", "value-of-sys.acme.after");
+        assertEquals(expectedFetchedSsmValues, fetchedSsmValues);
+        verify(buildProgressLogger, times(1)).warning(startsWith("Exception while fetching parameter env.BROKEN, leaving it unresolved. unexpected failure"));
+    }
+
 
 
 }

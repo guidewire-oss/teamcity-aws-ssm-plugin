@@ -116,6 +116,8 @@ public class AwsSsmEnvParameterReplacer extends AgentLifeCycleAdapter {
       } catch (SdkClientException e) {
         buildProgressLogger.warning("SdkClientException while fetching parameter " + kv.getKey() + ", leaving it and the remaining parameters unresolved. " + e.getMessage());
         break;
+      } catch (Exception e) {
+        buildProgressLogger.warning("Exception while fetching parameter " + kv.getKey() + ", leaving it unresolved. " + e.getMessage());
       }
     }
     return fetchedSsmValues;
